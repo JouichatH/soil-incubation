@@ -4,7 +4,7 @@ One soil in the holdout set started at **pH 5.94**. The kernel + boosting model 
 
 **Chapter 3** · Hamza Jouichat and Lotfi Khiari, *From buffer-based tables to the machine learning reconstruction of soil neutralization curves*. The code and figures follow the revised *Pedosphere* manuscript incorporated into my thesis on 3 December 2026.
 
-[Training code](dpc.py) · [Dose calculation](curves.py) · [Run the example](#run-the-example)
+[Chapter 3 methods](METHODS.md) · [Model selection](study.py) · [DPC training](dpc.py) · [Dose calculation](curves.py) · [Run the example](#run-the-example)
 
 ![Kernel + boosting curves for four predictor sets, from lowest to highest error](assets/curves.png)
 
@@ -58,6 +58,8 @@ python -m unittest
 
 [The demo](demo.py) fits all three models to 72 simulated soils and holds out 18. It uses three dose schedules from Table 3.2 and simulates the control separately from initial pH. It reports gain RMSE across the holdout, then predicts pH at 6 t CaCO₃/ha and LR for pH 6.5 for the first held-out soil.
 
-**The study data and trained models are confidential.** The figures show the study results. The example covers point prediction with fixed DPC settings and simulated inputs. It omits feature selection, spectral preprocessing, the full evaluations and uncertainty estimation.
+For a short run through both evaluation designs, use `python study.py`. The [methods guide](METHODS.md) covers the 22 DPC predictors, feature selection, MIR and VisNIR inputs, training, [reference fits](reference.py), [uncertainty bands](uncertainty.py) and [statistical comparisons](diagnostics.py).
+
+**The study data and trained models are confidential.** The figures show the original results. The examples use simulated soils and smaller computation budgets. Neither command recreates the study scores.
 
 The [earlier EarthArXiv preprint](https://doi.org/10.31223/X51R56) documents a previous version of the study. Figures 3.4, 3.7 and 3.8 here use the revised chapter artwork, with the panels grouped on one page per figure.

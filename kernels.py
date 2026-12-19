@@ -8,12 +8,12 @@ from sklearn.isotonic import isotonic_regression
 GRID = np.arange(501) / 10
 
 
-def response_kernel(x, dose, observed, initial_ph, query):
+def response_kernel(x, dose, observed, initial_ph, query, gamma=1.0, penalty=0.1):
     """Fit a common parameter pair, then a regularized offset for each soil."""
     import torch
 
     def kernel(a, b):
-        return np.exp(-1.0 / a.shape[1] * cdist(a, b, "sqeuclidean"))
+        return np.exp(-gamma / a.shape[1] * cdist(a, b, "sqeuclidean"))
 
     cap, d, y, gram = (
         torch.as_tensor(v, dtype=torch.float64)
@@ -46,7 +46,7 @@ def response_kernel(x, dose, observed, initial_ph, query):
     start = optimize(1, 200, error)[0]
 
     def penalized(alpha):
-        return error(start + gram @ alpha) + 0.1 * (alpha * (gram @ alpha)).sum() / len(x)
+        return error(start + gram @ alpha) + penalty * (alpha * (gram @ alpha)).sum() / len(x)
 
     offsets = optimize(len(x), 300, penalized)
     z = start.numpy() + kernel(query, x) @ offsets.numpy()
@@ -54,30 +54,30 @@ def response_kernel(x, dose, observed, initial_ph, query):
     return z
 
 
-def dose_basis(dose):
+def dose_basis(dose, size=8):
     d = dose[..., None]
-    rates = np.geomspace(0.015, 1.5, 7)
-    return np.concatenate([d / 50, -np.expm1(-d * rates)], axis=-1) / np.sqrt(8)
+    rates = np.array([0.03, 0.12, 0.6]) if size == 4 else np.geomspace(0.015, 1.5, 7)
+    return np.concatenate([d / 50, -np.expm1(-d * rates)], axis=-1) / np.sqrt(size)
 
 
-def functional_kernel(x, dose, observed, query, query_ph):
+def functional_kernel(x, dose, observed, query, query_ph, size=8, length_scale=3.0, alpha=0.03):
     """Fit the soil × dose kernel and project each predicted curve onto a monotone grid."""
     mean, scale = x.mean(0), x.std(0)
     scale[scale == 0] = 1
     train = (x - mean) / scale
-    length = 3.0 * np.sqrt(x.shape[1] / 7)
+    length = length_scale * np.sqrt(x.shape[1] / 7)
 
     def similarity(a):
         return 1 + np.exp(-cdist(a, train, "sqeuclidean") / (2 * length**2))
 
     soil = np.repeat(np.arange(len(x)), dose.shape[1])
-    design = dose_basis(dose.ravel())
+    design = dose_basis(dose.ravel(), size)
     gram = similarity(train)[soil[:, None], soil[None, :]] * (design @ design.T)
-    gram.flat[:: len(gram) + 1] += 0.03
+    gram.flat[:: len(gram) + 1] += alpha
     dual = cho_solve(cho_factor(gram, lower=True), observed.ravel())
-    weights = np.zeros((len(x), 8))
+    weights = np.zeros((len(x), size))
     np.add.at(weights, soil, dual[:, None] * design)
-    raw = similarity((query - mean) / scale) @ weights @ dose_basis(GRID).T
+    raw = similarity((query - mean) / scale) @ weights @ dose_basis(GRID, size).T
     curves = np.array(
         [isotonic_regression(row, y_min=0, y_max=12 - ph) for row, ph in zip(raw, query_ph)]
     )
