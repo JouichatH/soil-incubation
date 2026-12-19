@@ -2,7 +2,17 @@
 
 Given a lime dose, how much will the soil pH rise? Given a target pH, how much lime would the fitted curve require? I use a single response curve to answer both questions.
 
-[EarthArXiv preprint](https://eartharxiv.org/repository/view/15129/) · [Joint boosting](boosting.py) · [Curve and inverse](curves.py) · [Demo](demo.py)
+[From buffer-based tables to dynamic response curves for soil-specific lime requirement estimation using machine learning](https://eartharxiv.org/repository/view/15129/) · EarthArXiv preprint
+
+[Joint boosting](boosting.py) · [Curve and inverse](curves.py) · [Demo](demo.py)
+
+## How I trained the models
+
+I trained models on chemical or spectral measurements to predict the pH change at each lime dose. I fitted a Mitscherlich curve to each soil’s incubation measurements to estimate the reference dose needed to reach a target pH.
+
+The [training code](boosting.py) illustrates a later version of the model. It fits trees that update the two curve parameters together, using prediction errors at all measured doses.
+
+**Data and models.** The original training data and trained models are confidential. The example trains a new model on simulated soils.
 
 ![Observed and predicted pH gains by soil descriptor set, ordered by error](assets/curves.png)
 
@@ -40,4 +50,4 @@ A Mitscherlich curve represents pH gain at dose *d* as **A × (1 − exp(−k ×
 
 </details>
 
-The figures come from the original incubation manuscript by Hamza Jouichat and Lotfi Khiari, [related preprint](https://doi.org/10.31223/X51R56). The code is a compact version of the boosted Mitscherlich model from a later analysis. The plots show the original study, and the runnable example uses simulated data only.
+Figures from the original incubation manuscript by Hamza Jouichat and Lotfi Khiari. [EarthArXiv preprint](https://doi.org/10.31223/X51R56) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
