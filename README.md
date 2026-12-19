@@ -1,24 +1,54 @@
-# Soil incubation and lime requirement
+# Soil neutralization curves and lime requirement
 
-Given a lime dose, how much will the soil pH rise? Given a target pH, how much lime would the fitted curve require? I use a single response curve to answer both questions.
+One soil in the holdout set started at **pH 5.94**. The kernel + boosting model predicted that it would reach **pH 6.5 at 2.81 t CaCO₃/ha**. The same curve gives the predicted pH at any dose in the search range.
 
-[From buffer-based tables to dynamic response curves for soil-specific lime requirement estimation using machine learning](https://eartharxiv.org/repository/view/15129/) · EarthArXiv preprint
+**Chapter 3** · Hamza Jouichat and Lotfi Khiari, *From buffer-based tables to the machine learning reconstruction of soil neutralization curves*. The code and figures follow the revised *Pedosphere* manuscript incorporated into my thesis on 3 December 2026.
 
-[Joint boosting](boosting.py) · [Curve and inverse](curves.py) · [Demo](demo.py)
+[Training code](dpc.py) · [Dose calculation](curves.py) · [Run the example](#run-the-example)
+
+![Kernel + boosting curves for four predictor sets, from lowest to highest error](assets/curves.png)
+
+**Figure 3.7.** Kernel + boosting on 77 held-out soils in Evaluation A. Within each row, the five soils represent the minimum, first quartile, median, third quartile and maximum root mean squared error (RMSE, pH units) across six positive doses per soil. Rows use mid-infrared spectra (MIR), visible–near infrared spectra (VisNIR), detailed pedological characterization (DPC) and routine chemistry (RC). Each panel ends at that soil’s highest tested dose in t CaCO₃/ha.
+
+<details>
+<summary>Reading the curves and uncertainty bands</summary>
+
+The open circle marks initial pH. Orange points add the observed gain over the incubated control to initial pH. The orange line is the fitted laboratory curve. Its approximate 95% pointwise confidence band uses the covariance of the two Mitscherlich coefficients with four residual degrees of freedom. The band is omitted when the amplitude reached its upper bound.
+
+The green line is the model prediction. Green shading spans the 5th to 95th percentiles of 4,096 predicted curves at each dose. This 90% pointwise band describes uncertainty in the fitted response and excludes residual laboratory measurement variation. Both bands hold initial pH fixed.
+
+</details>
 
 ## How I trained the models
 
-I trained models on chemical or spectral measurements to predict the pH change at each lime dose. I fitted a Mitscherlich curve to each soil’s incubation measurements to estimate the reference dose needed to reach a target pH.
+The incubation experiment included 382 mineral soils, each with six positive CaCO₃ doses and an unlimed control. I trained the models to predict **pH gain** at each dose. The control and the initial measurement play different roles.
 
-The [training code](boosting.py) illustrates a later version of the model. It fits trees that update the two curve parameters together, using prediction errors at all measured doses.
+- **Training** uses the treated equilibrium pH minus the incubated control pH.
+- **Reconstruction** adds the predicted gain to the soil’s pre-incubation pH.
 
-**Data and models.** The original training data and trained models are confidential. The example trains a new model on simulated soils.
+The soil measurements determine the shape of each curve. Dose determines where to read it. The [DPC example](dpc.py) uses the settings selected for the 22 retained predictors. Each mixture averages predicted gains at the requested dose.
 
-![Observed and predicted pH gains by soil descriptor set, ordered by error](assets/curves.png)
+| Model | How it predicts a curve |
+| --- | --- |
+| Boosted Mitscherlich | [One tree at each step](boosting.py) updates the amplitude and rate together, using errors at all six doses. |
+| Kernel + boosting | A [kernel model](kernels.py) uses similarities between soils to predict a second Mitscherlich curve. The two curves contribute equally. |
+| Curve ensemble | Combines boosted Mitscherlich (40%), a [monotone spline](spline.py) (20%) and a [functional kernel](kernels.py) with isotonic regression (40%). |
 
-*Examples from the incubation study. Each row uses a different source of soil information. From left to right, the curves show minimum, first-quartile, median, third-quartile and maximum error. The rightmost examples show why a single average error can hide large differences between soils.*
+For **Evaluation A**, I used fivefold cross-validation on 305 development soils to select settings, refitted on those soils and predicted the 77 held-out soils. **Evaluation B** reused those settings in tenfold cross-validation across all 382 soils. All measurements from a soil stayed together. Because the development soils also enter Evaluation B, it is a secondary assessment.
 
-## Try both questions
+![Measured versus predicted pH gain for three model families and four predictor sets](assets/regressions.png)
+
+**Figure 3.4.** Each Evaluation A panel compares 462 measured and predicted gains from 77 soils at six positive doses. The dashed line marks agreement and the red line is the fitted regression. R² is the coefficient of determination. RMSE is in pH units. RPIQ is the measured interquartile range divided by RMSE.
+
+## From a curve to a dose
+
+![Chapter 3 workflow from soil measurements to the first crossing of pH 6.5](assets/inversion.png)
+
+**Figure 3.8.** For the DPC kernel + boosting example above, the first crossing of pH 6.5 gives a lime requirement (LR) of 2.81 t CaCO₃/ha. The display for a new soil ends at pH 7.0 or 50 t CaCO₃/ha, whichever comes first.
+
+[The inverse calculation](curves.py) uses the analytical solution for a single Mitscherlich curve and bisection for mixtures. LR is zero if initial pH already meets the target. If the curve never reaches the target within 0–50 t CaCO₃/ha, the calculation returns `NaN`. The search can extend beyond the doses tested for an individual soil. These laboratory predictions do not establish safe field rates.
+
+## Run the example
 
 ```sh
 python -m pip install -r requirements.txt
@@ -26,28 +56,8 @@ python demo.py
 python -m unittest
 ```
 
-The demo simulates 90 soils with six calcium carbonate doses per soil. It fits 72 soils and holds out 18 whole curves. Two examples from the simulation illustrate how the same initial pH can lead to different answers.
+[The demo](demo.py) fits all three models to 72 simulated soils and holds out 18. It uses three dose schedules from Table 3.2 and simulates the control separately from initial pH. It reports gain RMSE across the holdout, then predicts pH at 6 t CaCO₃/ha and LR for pH 6.5 for the first held-out soil.
 
-| Starting pH | Predicted pH at 6 t/ha | Predicted dose for pH 6.5 |
-| ---: | ---: | ---: |
-| 5.11 | 6.76 | 4.59 t/ha |
-| 5.11 | 6.37 | 6.94 t/ha |
+**The study data and trained models are confidential.** The figures show the study results. The example covers point prediction with fixed DPC settings and simulated inputs. It omits feature selection, spectral preprocessing, the full evaluations and uncertainty estimation.
 
-## How the trees learn a curve
-
-A Mitscherlich curve represents pH gain at dose *d* as **A × (1 − exp(−k × d))**. The amplitude *A* sets the limiting gain. The rate *k* controls how quickly the curve approaches that limit.
-
-[Each regression tree](boosting.py) uses soil descriptors to assign two corrections together. The corrections change the amplitude and rate on transformed scales. A shared curvature matrix scales the two updates, and the step size is reduced if the error across the measured doses would increase.
-
-[The inverse](curves.py) returns zero if the soil already meets the target. It returns `NaN` if the target is at or above the asymptote or requires a dose beyond the supplied limit. Here the limit is the largest simulated dose, 12 t/ha. This example describes laboratory responses and does not establish a safe field application rate.
-
-<details>
-<summary>How the laboratory workflow converts a curve to a dose</summary>
-
-![Soil inputs, pH reconstruction and target crossing](assets/inversion.png)
-
-*The study workflow shows several ways to recover a dose from a predicted curve. This example uses the analytical inverse of the Mitscherlich function.*
-
-</details>
-
-Figures from the original incubation manuscript by Hamza Jouichat and Lotfi Khiari. [EarthArXiv preprint](https://doi.org/10.31223/X51R56) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The [earlier EarthArXiv preprint](https://doi.org/10.31223/X51R56) documents a previous version of the study. Figures 3.4, 3.7 and 3.8 here use the revised chapter artwork, with the panels grouped on one page per figure.

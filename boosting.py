@@ -1,4 +1,4 @@
-"""Joint tree updates for Mitscherlich curves. Each row is one soil."""
+"""Joint tree updates for curve parameters. Each row is one soil."""
 
 import numpy as np
 from scipy.optimize import minimize
@@ -58,7 +58,9 @@ def starting_curve(dose, observed, initial_ph):
 
 
 class JointBoost:
-    def __init__(self, stages=40, depth=1, min_leaf=10, learning_rate=0.3, damping=0.1):
+    bounds = LOW, HIGH
+
+    def __init__(self, stages=400, depth=1, min_leaf=5, learning_rate=0.3, damping=0.1):
         self.stages = stages
         self.depth = depth
         self.min_leaf = min_leaf
@@ -81,16 +83,25 @@ class JointBoost:
         if np.any(dose <= 0) or np.any(initial_ph >= 12):
             raise ValueError("Expected positive doses and starting pH below 12.")
 
-        self.start = starting_curve(dose, observed, initial_ph)
-        z = np.tile(self.start, (len(x), 1))
+        def loss_fn(z):
+            return objective(z, dose, observed, initial_ph)
+
+        return self._fit_updates(x, starting_curve(dose, observed, initial_ph), loss_fn)
+
+    def _whiten(self, h):
+        h += self.damping * np.diag(np.diag(h)) + 1e-8 * np.eye(2)
+        values, vectors = np.linalg.eigh(h)
+        return (vectors / np.sqrt(values)) @ vectors.T
+
+    def _fit_updates(self, x, start, loss_fn):
+        self.start = start
+        z = np.tile(start, (len(x), 1))
         self.updates = []
         for stage in range(self.stages):
-            loss, gradient, h = objective(z, dose, observed, initial_ph)
-            h += self.damping * np.diag(np.diag(h)) + 1e-8 * np.eye(2)
-            values, vectors = np.linalg.eigh(h)
-            transform = (vectors / np.sqrt(values)) @ vectors.T
+            loss, gradient, h = loss_fn(z)
+            transform = self._whiten(h)
 
-            # A single tree corrects both coordinates in the same leaves.
+            # A single tree corrects all coordinates in the same leaves.
             tree = DecisionTreeRegressor(
                 max_depth=self.depth, min_samples_leaf=self.min_leaf, random_state=42 + stage
             )
@@ -100,8 +111,8 @@ class JointBoost:
             direction /= scale
             step = self.learning_rate
             for _ in range(24):
-                candidate = np.clip(z + step * direction, LOW, HIGH)
-                if objective(candidate, dose, observed, initial_ph)[0] <= loss + 1e-14:
+                candidate = np.clip(z + step * direction, *self.bounds)
+                if loss_fn(candidate)[0] <= loss + 1e-14:
                     z = candidate
                     self.updates.append((tree, transform / scale, step))
                     break
@@ -111,5 +122,5 @@ class JointBoost:
     def latent(self, x):
         z = np.tile(self.start, (len(x), 1))
         for tree, transform, step in self.updates:
-            z = np.clip(z + step * tree.predict(x) @ transform, LOW, HIGH)
+            z = np.clip(z + step * tree.predict(x) @ transform, *self.bounds)
         return z
